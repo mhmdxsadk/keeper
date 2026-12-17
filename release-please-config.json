@@ -10,5 +10,6 @@
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": false
     }
-  }
+  },
+  "bootstrap-sha": "47db26385f1e92448b61827d3ac791124f6a2a0d"
 }

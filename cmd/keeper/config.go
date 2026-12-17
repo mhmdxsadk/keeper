@@ -14,14 +14,14 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/mhmdxsadk/latch/internal/review"
+	"github.com/mhmdxsadk/keeper/internal/review"
 )
 
 const (
-	defaultConfig      = "/etc/latch/telegram.yaml"
-	defaultTokenFile   = "/etc/latch/telegram-token" //nolint:gosec // a path, not a credential
+	defaultConfig      = "/etc/keeper/config.yaml"
+	defaultTokenFile   = "/etc/keeper/token" //nolint:gosec // a path, not a credential
 	defaultAdminSocket = "/run/latch/admin.sock"
-	defaultStateDir    = "/var/lib/latch-telegram"
+	defaultStateDir    = "/var/lib/keeper"
 	defaultCommand     = "/usr/local/bin/docker-agent"
 	// credentialName is a systemd credential that, when a unit override
 	// passes one (LoadCredential=telegram-token:PATH), replaces token_file.
@@ -31,7 +31,7 @@ const (
 	maxTimeout     = time.Hour
 )
 
-// Config is /etc/latch/telegram.yaml. Unknown keys are refused.
+// Config is /etc/keeper/config.yaml. Unknown keys are refused.
 type Config struct {
 	// OwnerID is the owner's Telegram user id. Nobody else is answered.
 	// 0 means not paired yet: the bot only hands out pairing codes.

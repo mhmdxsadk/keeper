@@ -12,9 +12,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mhmdxsadk/latch/internal/textsafe"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapprove"
+	"github.com/mhmdxsadk/keeper/internal/textsafe"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapprove"
 )
 
 // A thread is a Docker Agent session plus what this package keeps for

@@ -20,7 +20,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/mhmdxsadk/latch/internal/tgapprove"
+	"github.com/mhmdxsadk/keeper/internal/tgapprove"
 )
 
 const (
@@ -125,7 +125,7 @@ func cmdPair(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("pair", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprint(stderr, "Usage: latch-telegram pair [flags] [CODE]\n\nFlags:\n")
+		fmt.Fprint(stderr, "Usage: keeper pair [flags] [CODE]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	path := configFlag(fs, args)
@@ -139,11 +139,11 @@ func cmdPair(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fail := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "latch-telegram: "+format+"\n", a...)
+		fmt.Fprintf(stderr, "keeper: "+format+"\n", a...)
 		return 1
 	}
 	if cfg.OwnerID != 0 {
-		return fail("%s: already paired with Telegram user %d; to pair another account, remove owner_id and restart latch-telegram", *path, cfg.OwnerID)
+		return fail("%s: already paired with Telegram user %d; to pair another account, remove owner_id and restart keeper", *path, cfg.OwnerID)
 	}
 	in := bufio.NewReader(stdin)
 	code := strings.Join(fs.Args(), "")
@@ -166,7 +166,7 @@ func cmdPair(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	if found == nil {
-		return fail("no waiting request has that code, or it expired. Message the bot for a new one; latch-telegram must be running")
+		return fail("no waiting request has that code, or it expired. Message the bot for a new one; keeper must be running")
 	}
 	who := "Telegram user " + strconv.FormatInt(found.UserID, 10)
 	if found.Name != "" {
@@ -183,10 +183,10 @@ func cmdPair(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return fail("%s: %v", *path, err)
 	}
 	if err := writeWaiting(cfg.StateDir, nil); err != nil {
-		fmt.Fprintf(stderr, "latch-telegram: owner_id is set, but removing the waiting codes failed: %v\n", err)
+		fmt.Fprintf(stderr, "keeper: owner_id is set, but removing the waiting codes failed: %v\n", err)
 	}
-	fmt.Fprintf(stdout, "latch-telegram: paired with %s; owner_id written to %s\n", who, *path)
-	fmt.Fprintln(stdout, "A running bridge starts within a few seconds. If it is not running: systemctl enable --now latch-telegram")
+	fmt.Fprintf(stdout, "keeper: paired with %s; owner_id written to %s\n", who, *path)
+	fmt.Fprintln(stdout, "A running bridge starts within a few seconds. If it is not running: systemctl enable --now keeper")
 	return 0
 }
 

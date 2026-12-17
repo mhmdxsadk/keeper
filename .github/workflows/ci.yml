@@ -64,8 +64,7 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
-          go build -trimpath -o /dev/null ./cmd/latch
-          go build -trimpath -o /dev/null ./cmd/latch-telegram
+          go build -trimpath -o /dev/null ./cmd/keeper
 
   lint:
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 [Unit]
-Description=Latch Telegram bridge - approvals and agent chat in Telegram
-Documentation=https://github.com/mhmdxsadk/latch
+Description=Keeper - Telegram approvals and agent chat for Latch
+Documentation=https://github.com/mhmdxsadk/keeper
 After=network-online.target latch.service
 Wants=network-online.target
 
@@ -8,20 +8,20 @@ Wants=network-online.target
 Type=simple
 # Root, because Latch's admin socket only accepts root. The bridge itself
 # only talks to Telegram and to that socket; each agent turn runs as the
-# agent's own account (agent.user in telegram.yaml), never as root.
+# agent's own account (agent.user in config.yaml), never as root.
 User=root
 Group=root
-ExecStart=/usr/local/bin/latch-telegram serve --config /etc/latch/telegram.yaml
+ExecStart=/usr/local/bin/keeper serve --config /etc/keeper/config.yaml
 Restart=on-failure
 RestartSec=10s
 
-# The bot token comes from token_file in telegram.yaml (a root-only file,
+# The bot token comes from token_file in config.yaml (a root-only file,
 # or a secrets manager's env file with token_key). It never reaches the
 # agent. A missing token makes the service exit and retry every 10 seconds,
 # so it starts as soon as a secrets manager has written the file.
 
 # Which requests were shown and the thread list.
-StateDirectory=latch-telegram
+StateDirectory=keeper
 StateDirectoryMode=0700
 
 # Only what starting and stopping the agent needs: switching to its account

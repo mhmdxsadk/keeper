@@ -34,8 +34,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapprove"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapprove"
 )
 
 // Bot is the part of the Telegram client the chat uses.
@@ -299,7 +299,7 @@ func (c *Chat) HandleImages(ctx context.Context, caption string, images [][]byte
 		if err != nil {
 			c.discard(paths)
 			c.o.Logger.Warn("saving a photo failed", "err", err)
-			c.say(ctx, "Could not save the photo; see the latch-telegram log.")
+			c.say(ctx, "Could not save the photo; see the keeper log.")
 			return
 		}
 		paths = append(paths, path)
@@ -453,7 +453,7 @@ func (c *Chat) turn(parent context.Context, j job) {
 		return
 	case err != nil:
 		c.o.Logger.Warn("agent run failed", "err", err)
-		c.hold(j, held{note: "Could not start; see the latch-telegram log."})
+		c.hold(j, held{note: "Could not start; see the keeper log."})
 		return
 	}
 	c.deliver(parent, out, j, started)

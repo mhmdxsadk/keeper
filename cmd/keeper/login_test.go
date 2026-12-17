@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/chatgptauth"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapi/tgtest"
+	"github.com/mhmdxsadk/keeper/internal/chatgptauth"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapi/tgtest"
 )
 
 const goodAddress = "http://localhost:1455/auth/callback?code=thecode&state=thestate"

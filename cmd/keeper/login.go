@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/chatgptauth"
-	"github.com/mhmdxsadk/latch/internal/textsafe"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/chatgptauth"
+	"github.com/mhmdxsadk/keeper/internal/textsafe"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
 )
 
 // loginCommand is the menu entry for signing the agent's model in.
@@ -89,7 +89,7 @@ func (l *loginDesk) Start(ctx context.Context) {
 	flow, err := l.begin()
 	if err != nil {
 		l.log.Error("starting a sign-in failed", "err", err)
-		l.say(ctx, "Could not start the sign-in; see the latch-telegram log.")
+		l.say(ctx, "Could not start the sign-in; see the keeper log.")
 		return
 	}
 	l.mu.Lock()
@@ -164,7 +164,7 @@ func (l *loginDesk) finish(ctx context.Context, flow signIn, pasted string) {
 	}
 	if err != nil {
 		l.log.Error("saving the sign-in failed", "err", err)
-		l.say(ctx, "Signed in, but saving the login for the agent failed; see the latch-telegram log.")
+		l.say(ctx, "Signed in, but saving the login for the agent failed; see the keeper log.")
 		return
 	}
 	who := textsafe.Line(creds.Email)

@@ -15,44 +15,15 @@ import (
 
 	"github.com/mhmdxsadk/latch/api"
 
-	"github.com/mhmdxsadk/latch/internal/admin"
-	"github.com/mhmdxsadk/latch/internal/approval"
-	"github.com/mhmdxsadk/latch/internal/audit"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapi/tgtest"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapi/tgtest"
 )
 
 const owner = 4242
 
-type action struct {
-	kind    string
-	name    string
-	mode    approval.Mode
-	details []string
-	undo    time.Duration
-	runs    *atomic.Int32
-}
-
-func (a action) Kind() string { return a.kind }
-func (a action) Resource() approval.Resource {
-	return approval.Resource{Type: "container", Name: a.name}
-}
-func (a action) Params() []approval.Param    { return []approval.Param{{Name: "pull", Value: "false"}} }
-func (a action) Describe() []string          { return a.details }
-func (a action) Mode() approval.Mode         { return a.mode }
-func (a action) Check(context.Context) error { return nil }
-func (a action) Execute(context.Context) (approval.Result, error) {
-	a.runs.Add(1)
-	return approval.Result{Summary: "stopped", Details: []string{"state exited"}}, nil
-}
-
-type undoAction struct{ action }
-
-func (u undoAction) Timeout() time.Duration { return u.undo }
-
 type harness struct {
 	t     *testing.T
-	store *approval.Store
+	store *fakeLatch
 	tg    *tgtest.Server
 	a     *Approver
 	runs  atomic.Int32
@@ -61,7 +32,7 @@ type harness struct {
 	srv   *http.Server
 
 	mu       sync.Mutex
-	finished []approval.Request
+	finished []api.Request
 }
 
 func newHarness(t *testing.T) *harness {
@@ -72,14 +43,14 @@ func newHarness(t *testing.T) *harness {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	h := &harness{t: t, tg: tgtest.New(t), sock: filepath.Join(dir, "a.sock"), state: filepath.Join(dir, "approvals.json")}
-	h.serve(approval.New(approval.Options{}))
+	h.serve(newFakeLatch())
 	h.a = h.approver()
 	return h
 }
 
 // serve runs the admin API for store on the harness socket, replacing an
 // earlier one (a Latch restart).
-func (h *harness) serve(store *approval.Store) {
+func (h *harness) serve(store *fakeLatch) {
 	h.t.Helper()
 	if h.srv != nil {
 		h.srv.Close()
@@ -90,11 +61,8 @@ func (h *harness) serve(store *approval.Store) {
 		h.t.Fatal(err)
 	}
 	srv := &http.Server{
-		Handler:           admin.Handler(store),
+		Handler:           store.Handler(),
 		ReadHeaderTimeout: time.Second,
-		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
-			return audit.WithPeer(ctx, audit.Peer{UID: 0})
-		},
 	}
 	go srv.Serve(ln)
 	h.t.Cleanup(func() { srv.Close(); store.Wait() })
@@ -104,10 +72,10 @@ func (h *harness) serve(store *approval.Store) {
 func (h *harness) approver() *Approver {
 	h.t.Helper()
 	c := api.NewClient(h.sock)
-	c.Via = approval.ViaTelegram
+	c.Via = api.ViaTelegram
 	a, err := New(Options{
 		Admin: c, Bot: h.tg.Client(), Chat: owner, StatePath: h.state, Location: time.UTC,
-		OnFinished: func(r approval.Request, _ int64) {
+		OnFinished: func(r api.Request, _ int64) {
 			h.mu.Lock()
 			h.finished = append(h.finished, r)
 			h.mu.Unlock()
@@ -119,9 +87,9 @@ func (h *harness) approver() *Approver {
 	return a
 }
 
-func (h *harness) submit(a approval.Action) approval.Request {
+func (h *harness) submit(a submittable) api.Request {
 	h.t.Helper()
-	r, err := h.store.Submit(context.Background(), approval.Requester{UID: 1000, PID: 7}, a)
+	r, err := h.store.Submit(context.Background(), api.Requester{UID: 1000, PID: 7}, a)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -129,7 +97,7 @@ func (h *harness) submit(a approval.Action) approval.Request {
 }
 
 func (h *harness) stop(name string) action {
-	return action{kind: "docker_stop", name: name, mode: approval.Always, details: []string{"stop container " + name}, runs: &h.runs}
+	return action{kind: "docker_stop", name: name, details: []string{"stop container " + name}, runs: &h.runs}
 }
 
 func (h *harness) poll() {
@@ -189,12 +157,12 @@ func TestAnnounceApproveAndUpdate(t *testing.T) {
 		t.Fatalf("after approval: %q %+v", m.Text, m.Keyboard)
 	}
 	got, _ := h.store.Get(r.ID)
-	if got.DecidedVia != approval.ViaTelegram {
+	if got.DecidedVia != api.ViaTelegram {
 		t.Errorf("decided via %q", got.DecidedVia)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.finished) != 1 || h.finished[0].ID != r.ID || h.finished[0].Status != approval.StatusDone {
+	if len(h.finished) != 1 || h.finished[0].ID != r.ID || h.finished[0].Status != api.StatusDone {
 		t.Errorf("finished %+v", h.finished)
 	}
 }
@@ -203,7 +171,7 @@ func TestDecidedOnTheServer(t *testing.T) {
 	h := newHarness(t)
 	r := h.submit(h.stop("web"))
 	h.poll()
-	if _, err := h.store.Deny(context.Background(), r.ID, approval.Decider{Via: approval.ViaCLI}); err != nil {
+	if _, err := h.store.Deny(context.Background(), r.ID, api.ViaCLI); err != nil {
 		t.Fatal(err)
 	}
 	h.poll()
@@ -288,7 +256,7 @@ func TestLatchRestartMarksRequestsGone(t *testing.T) {
 	h := newHarness(t)
 	h.submit(h.stop("web"))
 	h.poll()
-	h.serve(approval.New(approval.Options{})) // Latch restarts and forgets
+	h.serve(newFakeLatch()) // Latch restarts and forgets
 	h.poll()
 	m := h.tg.Sent()[0]
 	if !strings.Contains(m.Text, "Request 1 is gone") || m.Keyboard != nil {
@@ -298,7 +266,7 @@ func TestLatchRestartMarksRequestsGone(t *testing.T) {
 
 func TestAutomaticRestartNotice(t *testing.T) {
 	h := newHarness(t)
-	h.submit(action{kind: "docker_restart", name: "caddy", mode: approval.RateLimited, runs: &h.runs})
+	h.submit(action{kind: "docker_restart", name: "caddy", auto: true, runs: &h.runs})
 	h.store.Wait()
 	h.poll()
 	h.poll()
@@ -311,7 +279,7 @@ func TestAutomaticRestartNotice(t *testing.T) {
 func TestAutomaticRestartIsQuietWithAnAgent(t *testing.T) {
 	h := newHarness(t)
 	h.a.o.AgentName = "keeper"
-	h.submit(action{kind: "docker_restart", name: "caddy", mode: approval.RateLimited, runs: &h.runs})
+	h.submit(action{kind: "docker_restart", name: "caddy", auto: true, runs: &h.runs})
 	h.store.Wait()
 	h.poll()
 	h.poll()
@@ -361,25 +329,18 @@ func TestHandlePressIgnoresOtherButtons(t *testing.T) {
 	}
 }
 
-type fileAction struct {
-	action
-	params []approval.Param
-}
-
-func (f fileAction) Params() []approval.Param { return f.params }
-
 func TestFileRequestsAreFormatted(t *testing.T) {
 	h := newHarness(t)
 	uid := uint32(1000)
 	h.a.o.AgentName, h.a.o.AgentUID = "keeper", &uid
 
-	create := fileAction{action: action{kind: "file_create", name: "/root/hello.txt", mode: approval.Always, runs: &h.runs,
+	create := fileAction{action: action{kind: "file_create", name: "/root/hello.txt", runs: &h.runs,
 		details: []string{"create /root/hello.txt (mode 0644, owner uid 0 gid 0, 6 bytes)", "content:", "  hello"}},
-		params: []approval.Param{{Name: "path", Value: "/root/hello.txt"}, {Name: "mode", Value: "0644"}}}
-	edit := fileAction{action: action{kind: "file_edit", name: "/etc/caddy/Caddyfile", mode: approval.Always, runs: &h.runs,
+		params: []api.Param{{Name: "path", Value: "/root/hello.txt"}, {Name: "mode", Value: "0644"}}}
+	edit := fileAction{action: action{kind: "file_edit", name: "/etc/caddy/Caddyfile", runs: &h.runs,
 		details: []string{"edit /etc/caddy/Caddyfile", "--- /etc/caddy/Caddyfile (now)", "+++ /etc/caddy/Caddyfile (after the change)",
 			"@@ -1,2 +1,2 @@", " example.com {", "-  respond 404", "+  respond 200", "then restart container caddy and check it"}},
-		params: []approval.Param{{Name: "path", Value: "/etc/caddy/Caddyfile"}, {Name: "restart", Value: "container caddy"}, {Name: "backup", Value: "b1"}}}
+		params: []api.Param{{Name: "path", Value: "/etc/caddy/Caddyfile"}, {Name: "restart", Value: "container caddy"}, {Name: "backup", Value: "b1"}}}
 	h.submit(create)
 	h.submit(edit)
 	h.poll()
@@ -424,7 +385,7 @@ func TestLongDiffIsCollapsed(t *testing.T) {
 	for i := range 12 {
 		details = append(details, fmt.Sprintf("-old %d", i), fmt.Sprintf("+new %d", i))
 	}
-	h.submit(fileAction{action: action{kind: "file_edit", name: "/etc/x.conf", mode: approval.Always, runs: &h.runs, details: details}})
+	h.submit(fileAction{action: action{kind: "file_edit", name: "/etc/x.conf", runs: &h.runs, details: details}})
 	h.poll()
 	m := h.tg.Sent()[0]
 	if msg := tgtest.CheckEntities(m.Text, m.Entities); msg != "" {
@@ -592,7 +553,7 @@ func TestShortContentIsPlainAndLongContentIsCode(t *testing.T) {
 	for i := range 8 {
 		body = append(body, fmt.Sprintf("  line %d", i))
 	}
-	h.submit(fileAction{action: action{kind: "file_create", name: "/root/a", mode: approval.Always, runs: &h.runs, details: body}})
+	h.submit(fileAction{action: action{kind: "file_create", name: "/root/a", runs: &h.runs, details: body}})
 	h.poll()
 	m := h.tg.Sent()[0]
 	if msg := tgtest.CheckEntities(m.Text, m.Entities); msg != "" {
@@ -632,9 +593,9 @@ func TestOrdinaryFileDetailsAreHiddenButAnUnusualModeShows(t *testing.T) {
 	h.a.o.AgentUID = &uid
 	for _, c := range [][2]string{{"a", "0644"}, {"b", "0777"}} {
 		name, mode := c[0], c[1]
-		h.submit(fileAction{action: action{kind: "file_create", name: "/home/" + name, mode: approval.Always, runs: &h.runs,
+		h.submit(fileAction{action: action{kind: "file_create", name: "/home/" + name, runs: &h.runs,
 			details: []string{"create /home/" + name + " (mode " + mode + ", owner uid 0 gid 0, 5 bytes)", "content:", "  test"}},
-			params: []approval.Param{{Name: "path", Value: "/home/" + name}, {Name: "mode", Value: mode}}})
+			params: []api.Param{{Name: "path", Value: "/home/" + name}, {Name: "mode", Value: mode}}})
 	}
 	h.poll()
 	sent := h.tg.Sent()
@@ -650,10 +611,10 @@ func TestOrdinaryFileDetailsAreHiddenButAnUnusualModeShows(t *testing.T) {
 }
 
 func TestPhraseForFileMove(t *testing.T) {
-	r := approval.Request{
+	r := api.Request{
 		Action:   "file_move",
-		Resource: approval.Resource{Type: "folder", Name: "/srv/a/data"},
-		Params:   []approval.Param{{Name: "from", Value: "/srv/a/data"}, {Name: "to", Value: "/srv/b/data"}},
+		Resource: api.Resource{Type: "folder", Name: "/srv/a/data"},
+		Params:   []api.Param{{Name: "from", Value: "/srv/a/data"}, {Name: "to", Value: "/srv/b/data"}},
 	}
 	a := &Approver{}
 	if got, want := a.phrase(r, false), "move /srv/a/data to /srv/b/data"; got != want {
@@ -665,7 +626,7 @@ func TestPhraseForFileMove(t *testing.T) {
 }
 
 func TestPhraseForFileDelete(t *testing.T) {
-	r := approval.Request{Action: "file_delete", Resource: approval.Resource{Type: "file", Name: "/srv/a/compose.yaml"}}
+	r := api.Request{Action: "file_delete", Resource: api.Resource{Type: "file", Name: "/srv/a/compose.yaml"}}
 	a := &Approver{}
 	if got, want := a.phrase(r, false), "delete /srv/a/compose.yaml"; got != want {
 		t.Errorf("got %q, want %q", got, want)

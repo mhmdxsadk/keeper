@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/approval"
-	"github.com/mhmdxsadk/latch/internal/textsafe"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapprove"
-	"github.com/mhmdxsadk/latch/internal/tgchat"
+	"github.com/mhmdxsadk/keeper/internal/textsafe"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapprove"
+	"github.com/mhmdxsadk/keeper/internal/tgchat"
+	"github.com/mhmdxsadk/latch/api"
 )
 
 // staleAfter is how old a message may be and still be acted on. Telegram
@@ -183,7 +183,7 @@ func (b *bridge) dispatch(ctx context.Context, u tgapi.Update) {
 		case b.chat != nil:
 			b.chat.HandleText(ctx, m.Text, m.MessageID)
 		default:
-			b.say(ctx, "This bot handles approvals only; chatting with the agent is not set up (agent in telegram.yaml).")
+			b.say(ctx, "This bot handles approvals only; chatting with the agent is not set up (agent in config.yaml).")
 		}
 	}
 }
@@ -197,7 +197,7 @@ func isImageFile(d *tgapi.Document) bool {
 // it to the chat, alone or with the rest of its album.
 func (b *bridge) picture(ctx context.Context, m tgapi.Message) {
 	if !b.images {
-		b.say(ctx, "Photos are turned off (agent.images in telegram.yaml).")
+		b.say(ctx, "Photos are turned off (agent.images in config.yaml).")
 		return
 	}
 	fileID := ""
@@ -280,18 +280,18 @@ func (b *bridge) say(ctx context.Context, text string) {
 // outcome is the automatic message telling the agent how a request it
 // filed ended, so it can check its fix. It never names Latch: the owner
 // knows one thing, the agent, and the agent repeats what it reads.
-func outcome(r approval.Request) string {
+func outcome(r api.Request) string {
 	what := fmt.Sprintf("request %d (%s on %s %s)", r.ID, textsafe.Line(r.Action), textsafe.Line(r.Resource.Type), textsafe.Line(r.Resource.Name))
 	var s string
 	switch r.Status {
-	case approval.StatusDenied:
+	case api.StatusDenied:
 		s = "Automatic message: the owner denied " + what + ". It did not run."
-	case approval.StatusExpired:
+	case api.StatusExpired:
 		s = "Automatic message: " + what + " expired without a decision. It did not run."
-	case approval.StatusDone, approval.StatusFailed:
+	case api.StatusDone, api.StatusFailed:
 		how := "The owner approved"
 		switch {
-		case r.DecidedVia == approval.ViaAuto:
+		case r.DecidedVia == api.ViaAuto:
 			how = "The owner's automatic review approved"
 		case r.DecidedBy == nil:
 			how = "Nobody decided in time, so the server ran"
@@ -306,7 +306,7 @@ func outcome(r approval.Request) string {
 			s += "\n" + textsafe.Line(strings.Join(r.Result.Details, " | "))
 		}
 	}
-	if r.Status == approval.StatusDone || r.Status == approval.StatusFailed {
+	if r.Status == api.StatusDone || r.Status == api.StatusFailed {
 		s += "\nCheck that it worked. If the owner asked for more than this one change, carry on with the next step of their request now; " +
 			"tell the owner only when all of it is done or you are blocked."
 	}

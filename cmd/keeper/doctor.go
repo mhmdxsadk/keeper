@@ -10,8 +10,8 @@ import (
 
 	"github.com/mhmdxsadk/latch/api"
 
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgchat"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgchat"
 )
 
 // checks are what doctor exercises; tests substitute fakes.
@@ -87,7 +87,7 @@ func doctor(ctx context.Context, cfg *Config, in checks, out io.Writer, color bo
 			fmt.Fprintf(out, "      fix: %s\n", hint)
 		}
 	}
-	fmt.Fprintln(out, "latch-telegram doctor")
+	fmt.Fprintln(out, "keeper doctor")
 	fmt.Fprintln(out)
 	check("config valid", nil, "")
 
@@ -119,7 +119,7 @@ func doctor(ctx context.Context, cfg *Config, in checks, out io.Writer, color bo
 	case err != nil:
 		check("state directory "+cfg.StateDir, err, "")
 	case !fi.IsDir():
-		check("state directory "+cfg.StateDir, errors.New("not a directory"), "remove it; latch-telegram creates the directory")
+		check("state directory "+cfg.StateDir, errors.New("not a directory"), "remove it; keeper creates the directory")
 	case fi.Mode().Perm()&0o077 != 0:
 		check("state directory "+cfg.StateDir, fmt.Errorf("mode %04o", fi.Mode().Perm()), "chmod 700 "+cfg.StateDir)
 	default:

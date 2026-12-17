@@ -1,27 +1,14 @@
 version: 2
-project_name: latch
+project_name: keeper
 
 before:
   hooks:
     - go mod verify
 
 builds:
-  - id: latch
-    main: ./cmd/latch
-    binary: latch
-    env: [CGO_ENABLED=0]
-    flags: [-trimpath]
-    mod_timestamp: "{{ .CommitTimestamp }}"
-    ldflags:
-      - -s -w
-      - -X main.version={{ .Version }}
-      - -X main.commit={{ .Commit }}
-    # Add targets here (e.g. linux/arm, freebsd) to extend the release matrix.
-    goos: [linux, darwin]
-    goarch: [amd64, arm64]
-  - id: latch-telegram
-    main: ./cmd/latch-telegram
-    binary: latch-telegram
+  - id: keeper
+    main: ./cmd/keeper
+    binary: keeper
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
     mod_timestamp: "{{ .CommitTimestamp }}"
@@ -39,10 +26,8 @@ archives:
     files:
       - LICENSE
       - README.md
-      - config/example.yaml
-      - config/telegram.example.yaml
-      - packaging/systemd/latch.service
-      - packaging/systemd/latch-telegram.service
+      - config/config.example.yaml
+      - packaging/systemd/keeper.service
 
 checksum:
   name_template: checksums.txt

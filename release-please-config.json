@@ -3,7 +3,7 @@
   "packages": {
     ".": {
       "release-type": "go",
-      "package-name": "latch",
+      "package-name": "keeper",
       "include-v-in-tag": true,
       "include-component-in-tag": false,
       "initial-version": "0.1.0",

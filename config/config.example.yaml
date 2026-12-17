@@ -1,17 +1,17 @@
-# latch-telegram configuration: /etc/latch/telegram.yaml (root, mode 0600).
-# Check it with: latch-telegram validate, then: sudo latch-telegram doctor
+# keeper configuration: /etc/keeper/config.yaml (root, mode 0600).
+# Check it with: keeper validate, then: sudo keeper doctor
 
 # Your Telegram user id. Only this account is answered, in a private chat
 # with the bot; everyone else is ignored. Leave it 0 until you pair: message
-# the bot, then run the command it sends. latch-telegram pair fills it in.
+# the bot, then run the command it sends. keeper pair fills it in.
 owner_id: 123456789
 
 # The bot token from @BotFather, alone in a file (root, mode 0600).
-# token_file: /etc/latch/telegram-token
+# token_file: /etc/keeper/token
 #
 # Or take it from an env file a secrets manager writes (KEY=value lines;
 # quoted values are fine), still root-only:
-# token_file: /run/secrets-broker/latch/secrets.env
+# token_file: /run/secrets-broker/keeper/secrets.env
 # token_key: TELEGRAM_BOT_TOKEN
 
 # Times in the chat show in each reader's own time zone. This zone is only
@@ -20,7 +20,7 @@ owner_id: 123456789
 # time_zone: Europe/Madrid
 
 # admin_socket: /run/latch/admin.sock
-# state_dir: /var/lib/latch-telegram
+# state_dir: /var/lib/keeper
 
 # Chat with the agent team. Leave this section out to use the bot for
 # approvals only.

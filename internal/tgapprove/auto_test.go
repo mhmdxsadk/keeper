@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/approval"
-	"github.com/mhmdxsadk/latch/internal/review"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
+	"github.com/mhmdxsadk/latch/api"
+
+	"github.com/mhmdxsadk/keeper/internal/review"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
 )
 
 type fakeJudge struct {
@@ -19,7 +20,7 @@ type fakeJudge struct {
 	block   chan struct{} // when set, a review waits for it to close
 }
 
-func (f *fakeJudge) Review(context.Context, approval.Request) review.Verdict {
+func (f *fakeJudge) Review(context.Context, api.Request) review.Verdict {
 	f.calls.Add(1)
 	if f.block != nil {
 		<-f.block
@@ -50,7 +51,7 @@ func TestSafeChangeRunsWithoutATap(t *testing.T) {
 		t.Fatalf("runs = %d, the safe change did not run", h.runs.Load())
 	}
 	got, _ := h.store.Get(r.ID)
-	if got.DecidedVia != approval.ViaAuto || got.Status != approval.StatusDone {
+	if got.DecidedVia != api.ViaAuto || got.Status != api.StatusDone {
 		t.Fatalf("decided via %q, status %s", got.DecidedVia, got.Status)
 	}
 	sent := h.tg.Sent()
@@ -64,7 +65,7 @@ func TestSafeChangeRunsWithoutATap(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.finished) != 1 || h.finished[0].DecidedVia != approval.ViaAuto {
+	if len(h.finished) != 1 || h.finished[0].DecidedVia != api.ViaAuto {
 		t.Errorf("the agent was not told once: %+v", h.finished)
 	}
 	if j.calls.Load() != 1 {
@@ -105,7 +106,7 @@ func TestRiskyChangeAsksWithTheReason(t *testing.T) {
 		t.Fatalf("answer %q", got)
 	}
 	got, _ := h.store.Get(r.ID)
-	if got.DecidedVia != approval.ViaTelegram {
+	if got.DecidedVia != api.ViaTelegram {
 		t.Errorf("decided via %q", got.DecidedVia)
 	}
 	// The reason survives a restart of the bridge.
@@ -162,7 +163,7 @@ func TestOnlyTheAgentsRequestsAreReviewed(t *testing.T) {
 	}
 	uid := uint32(1000)
 	h.a.o.AgentUID = &uid
-	undo := undoAction{action{kind: "file_restore", name: "x", mode: approval.Always, runs: &h.runs}}
+	undo := undoAction{action{kind: "file_restore", name: "x", runs: &h.runs}}
 	undo.undo = time.Minute
 	h.submit(undo)
 	h.poll()
@@ -188,7 +189,7 @@ func TestAutomaticApprovalTellsTheAgentEvenWhenTheChatMessageFails(t *testing.T)
 	h.poll()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.finished) != 1 || h.finished[0].Status != approval.StatusDone {
+	if len(h.finished) != 1 || h.finished[0].Status != api.StatusDone {
 		t.Fatalf("the agent was not told: %+v", h.finished)
 	}
 }
@@ -223,7 +224,7 @@ func TestAutomaticApprovalOfAChangedRequestIsRefused(t *testing.T) {
 	h.withJudge(j)
 	r := h.submit(h.stop("jellyfin"))
 	h.poll()
-	if _, err := h.store.Deny(context.Background(), r.ID, approval.Decider{Via: approval.ViaCLI}); err != nil {
+	if _, err := h.store.Deny(context.Background(), r.ID, api.ViaCLI); err != nil {
 		t.Fatal(err)
 	}
 	close(j.block)

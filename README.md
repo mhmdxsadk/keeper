@@ -1,213 +1,86 @@
 <img src="assets/keeper-avatar.png" alt="Keeper avatar" width="140">
 
-# Latch
+# Keeper
 
-Latch gives AI agents a limited API for monitoring and managing Linux servers
-over [MCP](https://modelcontextprotocol.io). It enforces access rules and
-approvals. It contains no LLM.
+Keeper is a Telegram front end for [Latch](https://github.com/mhmdxsadk/latch),
+which gives AI agents a limited API for monitoring and managing a Linux server.
+Keeper shows the changes an agent asks for in a private Telegram chat, lets you
+approve or deny them with a tap, and can carry the chat with the agent itself.
 
-Agents can inspect resources and request named actions. They cannot run
-arbitrary commands, even with your approval. Latch is pre-release software.
+Keeper is one example of what can sit on Latch's admin socket. It uses Latch's
+public [`api`](https://pkg.go.dev/github.com/mhmdxsadk/latch/api) package, the
+same one a phone app or a script would use. Latch works with any agent and
+needs nothing from Keeper.
+
+Keeper is pre-release software. It runs as root, because Latch's admin socket
+only accepts root; each agent turn runs as the agent's own account.
+
+## Requirements
+
+- [Latch](https://github.com/mhmdxsadk/latch) installed and running.
+- Linux with systemd.
+- A Telegram bot from [@BotFather](https://t.me/BotFather).
+- For the chat: [Docker Agent](https://github.com/docker/cagent) under its own
+  Linux account.
 
 ## Install
 
-Latch runs as a native binary under systemd on Linux:
-
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mhmdxsadk/latch/main/scripts/install.sh | sudo sh -s -- --agent-user <agent-user>
+curl -fsSL https://raw.githubusercontent.com/mhmdxsadk/keeper/main/scripts/install.sh | sudo sh
 ```
 
-The installer verifies the download, installs the binaries and writes example
-configs. It does not start the service. Pass `--version X.Y.Z` to pin a release,
-or run it again to upgrade without replacing your config.
+The installer checks the download's SHA-256 checksum, and its cosign
+signature when cosign is installed. It installs `/usr/local/bin/keeper`, the
+`keeper` service and an example config at `/etc/keeper/config.example.yaml`. It
+never writes your config and never enables the service. Run it again to
+upgrade; a running service restarts.
 
-Edit `/etc/latch/config.yaml` to exclude sensitive resources and choose which
-ones always need approval. See [the example config](config/example.yaml) for
-all options.
+Without `--config`, `keeper` uses the file its systemd unit starts with, so a
+config that lives elsewhere needs a drop-in for the unit, not a flag on every
+command. The default is `/etc/keeper/config.yaml`.
 
-```sh
-sudo nano /etc/latch/config.yaml
-sudo latch validate --config /etc/latch/config.yaml
-sudo systemctl enable --now latch
-sudo latch doctor
-```
+## Set up
 
-Without `--config`, `latch` and `latch-telegram` use the file their systemd
-service starts with. To keep the config elsewhere, override `ExecStart` in a
-unit drop-in and every command follows it. If there is no such unit, they use
-`/etc/latch/config.yaml` and `/etc/latch/telegram.yaml`.
-
-## Connect an agent
-
-The agent runs as a normal Linux user in `socket_group`, which defaults to
-`latch-agents`. It connects through `/run/latch/latch.sock`. Latch checks
-group membership with kernel-verified peer credentials and refuses root's group.
-
-[Docker Agent](https://docs.docker.com/ai/docker-agent/features/remote-mcp/)
-can connect directly:
-
-```yaml
-toolsets:
-  - type: mcp
-    remote:
-      url: "unix:///run/latch/latch.sock"
-      transport_type: "streamable"
-```
-
-## Access and approvals
-
-- Resources are visible by default. Exclude containers, units, files and
-  network addresses in the config. Excluded resources behave as if they do
-  not exist. Review exclusions when adding containers.
-- Reads run without approval. Restarts run automatically, up to 5 per resource
-  per hour. Further restarts and all other changes need approval.
-- List containers or units under `docker.approve` or `systemd.approve` to
-  require approval for every change, including restarts.
-- Latch always requires approval for critical services such as Docker, SSH,
-  networking, firewalls and Latch itself. Non-service units also need approval.
-- Containers use exact names, and units use full names. IDs and aliases cannot
-  bypass exclusions. Invalid or disallowed requests fail closed.
-- Every tool call goes to a structured audit log.
-
-### Root and secrets
-
-Latch runs as root to read host files, use Docker and manage systemd. The agent
-must not run as root or have access to Docker's socket. Docker access lets it
-become root and bypass Latch.
-
-File tools block credentials, private keys, `.env` files, Latch's state and
-config, agent home directories, and excluded containers' mounted and compose
-paths. The [example config](config/example.yaml) lists the built-in blocks and
-explains how to add your own.
-
-Text that looks like a secret is replaced with `[hidden]`. This is best effort;
-exclusions are the main protection. Docker settings never include environment
-variables or command lines.
-
-Network tools can reach the host and LAN. They block excluded containers and
-their published ports, `network.exclude` entries and cloud metadata addresses.
-Latch checks resolved addresses and redirects to prevent bypasses.
-
-## Tools
-
-| Area | Read tools |
-| --- | --- |
-| Host | `host_load`, `host_memory`, `host_disk`, `host_ports` |
-| Docker | `docker_list`, `docker_status`, `docker_settings`, `docker_usage`, `docker_events`, `docker_logs` |
-| systemd | `systemd_list`, `systemd_unit_status`, `systemd_failed`, `systemd_logs` |
-| Files | `file_read`, `file_list`, `file_find`, `file_grep`, `file_backups` |
-| Network | `net_ping`, `net_dns`, `net_tcp`, `net_traceroute`, `net_http_get` |
-| Requests | `request_status`, `request_list` |
-
-Changes use `docker_restart`, `docker_stop`, `docker_start`,
-`docker_remove`, `docker_compose_up`, `docker_compose_project_up`, `systemd_restart`,
-`systemd_stop`, `systemd_start`, `file_edit`, `file_create`, `file_restore`,
-`file_move`, `file_delete`, `dir_create` and `http_request`.
-
-`docker_compose_up` updates one service of a running project.
-`docker_compose_project_up` starts every service of a project from a folder with
-a compose file. The folder name becomes the project name. The owner approves
-the folder and the compose file's content, and the request fails if the file
-changes before the decision. It refuses a project that has excluded containers
-or whose name or folder belongs to another project.
-
-`file_move` renames a file or folder on one filesystem. Nothing is copied or
-replaced, so a folder keeps its owner, permissions and contents. It refuses a
-symlink, a mount point and a folder that holds a path Latch keeps out of
-reach.
-
-`file_delete` deletes one text file of at most 1 MiB, after keeping a backup, or
-one empty folder. It never deletes a folder's contents, a symlink or a mount
-point.
-
-`limits` bounds log output. File reads and searches have bounds too, and Latch
-refuses binary files. `net_http_get` sends a plain GET without agent-supplied
-headers or cookies. `http_request` supports POST, PUT, PATCH and DELETE, requires
-approval and does not follow redirects.
-
-## Review a change
-
-Use Telegram's Approve and Deny buttons, or run these commands as root:
-
-```sh
-sudo latch pending       # inspect waiting requests
-sudo latch approve 42
-sudo latch deny 42
-sudo latch requests      # recent outcomes
-```
-
-If a request is too long for Telegram, it has no Approve button. Review it
-with `latch pending` and approve it from the CLI.
-
-Approval runs exactly the displayed request, once. The agent cannot approve
-its own requests. Only root can use the separate admin socket at
-`/run/latch/admin.sock`.
-
-Requests expire after an hour and live in memory, so restarting Latch forgets
-them. IDs keep counting across restarts.
-
-### File changes and recovery
-
-File edits apply only changed lines. An unchanged line showing `[hidden]`
-keeps its real value. Files with secrets spanning multiple lines cannot be
-edited. Latch preserves ownership, permissions and line endings.
-
-Latch backs up a file before changing it and keeps the newest three backups per
-path. List them with `sudo latch backups /etc/nginx/nginx.conf`.
-
-For a file change with a restart, Latch checks the container's health for up
-to 2 minutes, or waits 30 seconds for a unit or a container without a health
-check. It returns the result and recent logs. Compose file changes use
-`docker compose up` to apply them.
-
-If the service does not come up, Latch files an undo request. Approve it to
-restore now, deny it to keep the change, or leave it to restore automatically
-after 10 minutes. An undo does nothing if the file has changed again. Undo
-requests also live in memory and are lost if Latch restarts.
-
-## Telegram
-
-`latch-telegram` is a separate program installed alongside Latch. It sends
-approval requests to a private chat with your bot. Approving or denying edits
-the same message with the outcome.
+Keeper sends Latch's approval requests to a private chat with your bot.
+Approving or denying edits the same message with the outcome.
 
 To set it up:
 
 1. Create a bot with [@BotFather](https://t.me/BotFather). Create a root-only
-   token file with `sudo install -m 600 /dev/null /etc/latch/telegram-token`,
+   token file with `sudo install -m 600 /dev/null /etc/keeper/token`,
    then put the token in it.
-2. Copy `/etc/latch/telegram.example.yaml` to `/etc/latch/telegram.yaml`.
+2. Copy `/etc/keeper/config.example.yaml` to `/etc/keeper/config.yaml`.
    Set `token_file` to the token path. For a secrets manager's env file, also
    set `token_key` to the variable name. Set `owner_id: 0`.
-3. Validate and start the bridge:
+3. Validate and start Keeper:
 
    ```sh
-   sudo latch-telegram validate
-   sudo systemctl enable --now latch-telegram
+   sudo keeper validate
+   sudo systemctl enable --now keeper
    ```
 
 4. Send any message to your bot. Until it has an owner, the bot replies with a
    one-time code and a Copy command button. Run the command on the server, for
-   example `sudo latch-telegram pair ABCD-EFGH`. It names the account that got
+   example `sudo keeper pair ABCD-EFGH`. It names the account that got
    the code and asks you to confirm. It writes `owner_id`, and the running
-   bridge picks it up within a few seconds without a restart.
-5. Check the setup with `sudo latch-telegram doctor`.
+   Keeper picks it up within a few seconds without a restart.
+5. Check the setup with `sudo keeper doctor`.
 
 A code works for 10 minutes and only for the account that received it, so
 someone else messaging the bot first cannot pair. To pair a different account,
-set `owner_id: 0` and restart the bridge.
+set `owner_id: 0` and restart Keeper.
 
 Only the paired account gets replies, and only in a private chat. Enable
 Telegram two-step verification because this account can approve server changes.
-The bridge runs as root to reach the admin socket and manage the agent.
+Keeper runs as root to reach the admin socket and manage the agent.
 Keep its token in a root-only file outside the agent's reach.
 
-### Chat with Keeper
+## Chat with the agent
 
-Keeper is the example name for the agent in the chat. Configure `agent` to talk
-to it in the same chat, or remove that section for approvals only. Each turn
+Configure `agent` to talk to your agent in the same chat, or remove that
+section for approvals only. Each turn
 runs as the agent's Linux account. The
-[Telegram example](config/telegram.example.yaml) covers the settings and the
+[Telegram example](config/config.example.yaml) covers the settings and the
 Latch change-tool permissions needed with Docker Agent's restricted mode.
 
 A thread is meant to solve one issue and then be settled. `/settle`
@@ -217,14 +90,14 @@ clears the chat by itself 46 hours after its oldest message. If you have been
 quiet for two hours by then, it settles the thread too; if not, the thread
 goes on with an empty chat. A thread you have sent nothing to for 72 hours
 counts as settled as well, and your next message starts a new one. Settled threads stay in `/threads`, listed after the open
-ones, and tapping one opens it again. Latch keeps up to 10 threads,
+ones, and tapping one opens it again. Keeper keeps up to 10 threads,
 open and settled, each with its own Docker Agent database in the agent's home
-(`~/.cagent/latch-sessions`) and a transcript in the bridge's state folder.
-Past 10, Latch deletes the one you used least recently, with its database and
+(`~/.cagent/latch-sessions`) and a transcript in Keeper's state folder (`/var/lib/keeper`).
+Past 10, Keeper deletes the one you used least recently, with its database and
 transcript.
 
 Answers stream with a Stop button. When the agent requests a change, the
-approval message replaces its answer. Latch writes that request from the
+approval message replaces its answer. Keeper writes that request from the
 action itself. After your decision, the agent can check the result.
 
 - `/threads` lists open and settled threads. Tapping one clears the
@@ -236,19 +109,19 @@ action itself. After your decision, the agent can check the result.
 - `/help` lists commands.
 
 `/settle`, the automatic clearing and reopening a thread share one status note.
-Latch edits it each time instead of sending another, because Telegram cannot
+Keeper edits it each time instead of sending another, because Telegram cannot
 delete messages older than 48 hours and a new note per thread would pile up. If
 you clear the chat history by hand, the next command sends a fresh note.
 
 Enable `agent.images` for photos and JPEG or PNG files only if the model
 supports images. Albums arrive as one turn. Images go to the model provider
-and remain in the thread database until Latch deletes the thread;
+and remain in the thread database until Keeper deletes the thread;
 text redaction does not apply to them.
 
 Telegram bot chats are not end-to-end encrypted. Logs, files and images you
 send pass through Telegram's servers.
 
-### Automatic review
+## Automatic review
 
 Asking you about every change is slow, and a tap you approve without reading
 protects nothing. With `agent.review` set, a reviewer model checks each change
@@ -280,7 +153,7 @@ What decides, in order:
 A change the review approved shows "approved automatically" in its message,
 the agent is told how it ended like after your own tap, and the request
 records `decided_via: auto`. The reviewer's reason goes to the
-`latch-telegram` log (`journalctl -u latch-telegram`), and so does the cause
+`keeper` log (`journalctl -u keeper`), and so does the cause
 when a review fails, times out or gives an answer that cannot be read. Blocked paths,
 excluded containers, backups and the audit log work as before; the review only
 replaces your tap.
@@ -291,7 +164,7 @@ Every review sends your last messages and the change
 (including file diffs) to the same model provider as the agent, and costs one
 extra model call per change.
 
-### Sign in to the model
+## Sign in to the model
 
 With `agent.login: chatgpt`, `/login` signs the agent in to a ChatGPT account.
 Use it for the first sign-in and again when it expires. A turn that fails
@@ -306,16 +179,35 @@ because the sign-in is gone tells you to send `/login`.
 2. Approve the sign-in. The browser then shows an error page, because OpenAI
    only allows the redirect `http://localhost:1455/...`, which is your own
    device. Tap the address bar and copy the full address.
-3. Paste it into the chat. Latch deletes your message at once, because the
+3. Paste it into the chat. Keeper deletes your message at once, because the
    address holds a one-time code. It exchanges the code, writes
    `chatgpt-auth.json` in the agent's Docker Agent config directory as the
    agent's account, and runs `docker-agent doctor` to check the result.
 
 The link works for 10 minutes. Docker Agent refreshes the login itself after
-that. Latch never sends the tokens to the model or the chat. The pasted
-address passes through Telegram's servers before Latch deletes it. Its code
-works once, and only with a secret that Latch holds in memory, so the address
+that. Keeper never sends the tokens to the model or the chat. The pasted
+address passes through Telegram's servers before Keeper deletes it. Its code
+works once, and only with a secret that Keeper holds in memory, so the address
 is useless to anyone else.
+
+## Moving from `latch-telegram`
+
+Keeper replaces the `latch-telegram` program that shipped with Latch before
+Latch 0.34. Nothing in the chat changes; the names do:
+
+| Before | Now |
+| --- | --- |
+| `latch-telegram` program and service | `keeper` |
+| `/etc/latch/telegram.yaml` | `/etc/keeper/config.yaml` (or wherever your unit points) |
+| `/var/lib/latch-telegram` | `/var/lib/keeper` |
+
+To move over: stop and disable `latch-telegram`, install Keeper, move the state
+folder (`sudo mv /var/lib/latch-telegram /var/lib/keeper`), copy your config to
+the new place, start `keeper`, check `sudo keeper doctor`, then remove
+`/etc/systemd/system/latch-telegram.service`, `/usr/local/bin/latch-telegram`
+and any drop-in under `latch-telegram.service.d`. The threads and the
+`owner_id` pairing carry over; the agent's own sessions stay where they are
+(`~/.cagent/latch-sessions`).
 
 ## License
 

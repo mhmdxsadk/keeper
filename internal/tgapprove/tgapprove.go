@@ -31,27 +31,30 @@ import (
 
 	"github.com/mhmdxsadk/latch/api"
 
-	"github.com/mhmdxsadk/latch/internal/approval"
-	"github.com/mhmdxsadk/latch/internal/review"
-	"github.com/mhmdxsadk/latch/internal/textsafe"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/review"
+	"github.com/mhmdxsadk/keeper/internal/textsafe"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
 )
+
+// busyMessage is the text Latch answers (409) when another change to the same
+// resource is running.
+const busyMessage = "another change to this resource is in progress"
 
 // Admin is the part of the admin API client the approver uses.
 type Admin interface {
-	Pending(ctx context.Context) ([]approval.Request, error)
-	Recent(ctx context.Context) ([]approval.Request, error)
-	Get(ctx context.Context, id int64) (approval.Request, error)
-	Approve(ctx context.Context, id int64) (approval.Request, error)
-	ApproveVia(ctx context.Context, id int64, via string) (approval.Request, error)
-	Deny(ctx context.Context, id int64) (approval.Request, error)
+	Pending(ctx context.Context) ([]api.Request, error)
+	Recent(ctx context.Context) ([]api.Request, error)
+	Get(ctx context.Context, id int64) (api.Request, error)
+	Approve(ctx context.Context, id int64) (api.Request, error)
+	ApproveVia(ctx context.Context, id int64, via string) (api.Request, error)
+	Deny(ctx context.Context, id int64) (api.Request, error)
 }
 
 // Judge reviews a new request before the owner is asked. A safe verdict lets
 // the request run without a tap; anything else asks the owner, with the
 // verdict's reason on the message.
 type Judge interface {
-	Review(ctx context.Context, r approval.Request) review.Verdict
+	Review(ctx context.Context, r api.Request) review.Verdict
 }
 
 // Bot is the part of the Telegram client the approver uses.
@@ -110,7 +113,7 @@ type Options struct {
 	// or that was approved automatically, ends, however it was decided. The chat bridge uses it to tell the
 	// agent the outcome. message is the request's chat message. It must
 	// not block.
-	OnFinished func(r approval.Request, message int64)
+	OnFinished func(r api.Request, message int64)
 }
 
 // Approver announces requests and handles button presses.
@@ -215,7 +218,7 @@ func (a *Approver) Poll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	byID := map[int64]approval.Request{}
+	byID := map[int64]api.Request{}
 	for _, r := range slices.Concat(recent, pending) {
 		byID[r.ID] = r
 	}
@@ -231,7 +234,7 @@ func (a *Approver) Poll(ctx context.Context) error {
 	}
 	// Reviews of requests that are no longer waiting are forgotten.
 	for id := range a.judging {
-		if r, ok := byID[id]; !ok || r.Status != approval.StatusPending {
+		if r, ok := byID[id]; !ok || r.Status != api.StatusPending {
 			delete(a.judging, id)
 		}
 	}
@@ -254,12 +257,12 @@ func (a *Approver) Poll(ctx context.Context) error {
 }
 
 // updateLocked brings the chat in line with r.
-func (a *Approver) updateLocked(ctx context.Context, r approval.Request) {
+func (a *Approver) updateLocked(ctx context.Context, r api.Request) {
 	s, known := a.state.Requests[r.ID]
 	final := isFinal(r.Status)
 	if !known {
 		switch {
-		case r.Status == approval.StatusPending:
+		case r.Status == api.StatusPending:
 			reason := ""
 			if a.reviewable(r) {
 				j := a.judging[r.ID]
@@ -388,7 +391,7 @@ func (a *Approver) decide(ctx context.Context, approve bool, id int64, fp string
 	if fingerprint(r) != fp {
 		return fmt.Sprintf("This message no longer matches request %d. Nothing done.", id)
 	}
-	if r.Status != approval.StatusPending {
+	if r.Status != api.StatusPending {
 		a.updateLocked(ctx, r)
 		_ = a.saveLocked()
 		return fmt.Sprintf("Request %d is already %s.", id, r.Status)
@@ -403,7 +406,7 @@ func (a *Approver) decide(ctx context.Context, approve bool, id int64, fp string
 	got, err := do(ctx, id)
 	var ae *api.APIError
 	switch {
-	case errors.As(err, &ae) && ae.Status == http.StatusConflict && ae.Message == approval.ErrBusy.Error():
+	case errors.As(err, &ae) && ae.Status == http.StatusConflict && ae.Message == busyMessage:
 		return fmt.Sprintf("Another change to %s is running. Try again in a moment.", textsafe.Line(r.Resource.Name))
 	case errors.As(err, &ae):
 		return fmt.Sprintf("Request %d: %s. Nothing done.", id, textsafe.Line(ae.Message))
@@ -422,8 +425,8 @@ func (a *Approver) decide(ctx context.Context, approve bool, id int64, fp string
 // Messages read like a colleague asking for a sign-off: one line saying
 // what is to be done, the deadline, and the exact details folded away
 // until tapped.
-func (a *Approver) render(r approval.Request, s *shown) (tgapi.Text, tgapi.Keyboard) {
-	if r.Status != approval.StatusPending {
+func (a *Approver) render(r api.Request, s *shown) (tgapi.Text, tgapi.Keyboard) {
+	if r.Status != api.StatusPending {
 		out := a.outcome(r)
 		if s != nil && s.Tail != nil {
 			if t, ok := stack(out, *s.Tail); ok {
@@ -447,7 +450,7 @@ func (a *Approver) render(r approval.Request, s *shown) (tgapi.Text, tgapi.Keybo
 	return a.shortened(r, head, body), tgapi.Keyboard{{copyCmd, deny}}
 }
 
-func (a *Approver) tooLong(r approval.Request) bool {
+func (a *Approver) tooLong(r api.Request) bool {
 	reason := ""
 	if s := a.state.Requests[r.ID]; s != nil {
 		reason = s.Reason
@@ -476,7 +479,7 @@ func (a *Approver) Filed(ctx context.Context, since time.Time) bool {
 	}
 	found := false
 	for _, r := range pending {
-		if r.Status == approval.StatusPending && r.NeedsApproval && !r.RunsOnTimeout && !r.CreatedAt.Before(since) &&
+		if r.Status == api.StatusPending && r.NeedsApproval && !r.RunsOnTimeout && !r.CreatedAt.Before(since) &&
 			(a.o.AgentUID == nil || *a.o.AgentUID == r.RequestedBy.UID) {
 			found = true
 		}
@@ -494,8 +497,8 @@ func (a *Approver) Filed(ctx context.Context, since time.Time) bool {
 	if err != nil {
 		return false
 	}
-	return slices.ContainsFunc(recent, func(r approval.Request) bool {
-		return r.DecidedVia == approval.ViaAuto && !r.CreatedAt.Before(since) &&
+	return slices.ContainsFunc(recent, func(r api.Request) bool {
+		return r.DecidedVia == api.ViaAuto && !r.CreatedAt.Before(since) &&
 			(a.o.AgentUID == nil || *a.o.AgentUID == r.RequestedBy.UID)
 	})
 }
@@ -511,7 +514,7 @@ func (a *Approver) Follow(ctx context.Context, message int64, tail tgapi.Text) b
 			continue
 		}
 		r, err := a.o.Admin.Get(ctx, id)
-		if err != nil || r.Status == approval.StatusPending {
+		if err != nil || r.Status == api.StatusPending {
 			return false
 		}
 		if _, ok := stack(a.outcome(r), tail); !ok {
@@ -556,7 +559,7 @@ func join(head tgapi.Text, body []tgapi.Text) tgapi.Text {
 
 // shortened shows as many details of a long change as fit and says where to
 // read and approve the rest.
-func (a *Approver) shortened(r approval.Request, head tgapi.Text, body []tgapi.Text) tgapi.Text {
+func (a *Approver) shortened(r api.Request, head tgapi.Text, body []tgapi.Text) tgapi.Text {
 	var tail tgapi.Builder
 	tail.Italic(fmt.Sprintf("Too long to show in full here, so there is no Approve button. Read and approve it on the server (request %d).", r.ID))
 	budget := tgapi.MaxText - head.Len() - tail.Len() - 40
@@ -579,7 +582,7 @@ func (a *Approver) shortened(r approval.Request, head tgapi.Text, body []tgapi.T
 
 // pendingText is the head (what is to be done, and until when) and the
 // detail blocks of a waiting request.
-func (a *Approver) pendingText(r approval.Request, reason string) (tgapi.Text, []tgapi.Text) {
+func (a *Approver) pendingText(r api.Request, reason string) (tgapi.Text, []tgapi.Text) {
 	var b tgapi.Builder
 	if r.RunsOnTimeout {
 		b.Plain("A change did not come up. Undo it?")
@@ -598,7 +601,7 @@ func (a *Approver) pendingText(r approval.Request, reason string) (tgapi.Text, [
 
 // phrase says what r does in plain words, "restart container jellyfin",
 // or in the past tense, "restarted container jellyfin".
-func (a *Approver) phrase(r approval.Request, past bool) string {
+func (a *Approver) phrase(r api.Request, past bool) string {
 	name := clean(r.Resource.Name)
 	thing := clean(r.Resource.Type) + " " + name
 	if r.Resource.Type == "unit" {
@@ -684,7 +687,7 @@ func (a *Approver) who(uid uint32) string {
 // details turns Latch's description lines into blocks: a unified diff and
 // file content become code blocks, everything else stays plain. Params that
 // the description already states (the path, the mode) are left out.
-func (a *Approver) details(r approval.Request) []tgapi.Text {
+func (a *Approver) details(r api.Request) []tgapi.Text {
 	lines := make([]string, len(r.Details))
 	for i, d := range r.Details {
 		lines[i] = clean(d)
@@ -754,27 +757,27 @@ func isDiffLine(l string) bool {
 // outcome is the message for a request that is no longer pending: what
 // happened in one line, and the result folded away unless the agent reports
 // it.
-func (a *Approver) outcome(r approval.Request) tgapi.Text {
+func (a *Approver) outcome(r api.Request) tgapi.Text {
 	var b tgapi.Builder
 	what := a.phrase(r, false)
 	switch {
-	case r.Status == approval.StatusDone && r.DecidedBy == nil && r.RunsOnTimeout:
+	case r.Status == api.StatusDone && r.DecidedBy == nil && r.RunsOnTimeout:
 		b.Plain("Done: " + a.phrase(r, true)).Plain(" (nobody decided in time)")
-	case r.Status == approval.StatusDone:
+	case r.Status == api.StatusDone:
 		b.Plain("Done: " + a.phrase(r, true))
-	case r.Status == approval.StatusFailed:
+	case r.Status == api.StatusFailed:
 		b.Plain("Failed: " + what)
-	case r.Status == approval.StatusDenied:
+	case r.Status == api.StatusDenied:
 		b.Plain("Denied: " + what)
-	case r.Status == approval.StatusExpired:
+	case r.Status == api.StatusExpired:
 		b.Plain("Expired: " + what).Plain(" (nobody decided)")
 	default:
 		b.Plain("Approved, working on it: " + what)
 	}
-	if r.DecidedVia == approval.ViaAuto {
+	if r.DecidedVia == api.ViaAuto {
 		b.Plain(" (approved automatically)")
 	}
-	if r.Status == approval.StatusDone && a.o.OnFinished != nil {
+	if r.Status == api.StatusDone && a.o.OnFinished != nil {
 		// The agent is told and checks the result itself; Latch's own line
 		// ("created ... (mode 0644)") would only repeat it. A failure keeps
 		// its result: the reason is the point.
@@ -784,10 +787,10 @@ func (a *Approver) outcome(r approval.Request) tgapi.Text {
 }
 
 // notice is the one-off message for an automatic change.
-func (a *Approver) notice(r approval.Request) tgapi.Text {
+func (a *Approver) notice(r api.Request) tgapi.Text {
 	var b tgapi.Builder
 	who := a.who(r.RequestedBy.UID)
-	if r.Status == approval.StatusDone {
+	if r.Status == api.StatusDone {
 		b.Plain(who + " " + a.phrase(r, true))
 	} else {
 		b.Plain(who + " tried to " + a.phrase(r, false) + ", but it " + string(r.Status))
@@ -796,7 +799,7 @@ func (a *Approver) notice(r approval.Request) tgapi.Text {
 }
 
 // withResult adds the result (summary and detail lines) to head, folded.
-func (a *Approver) withResult(head tgapi.Text, r approval.Request) tgapi.Text {
+func (a *Approver) withResult(head tgapi.Text, r api.Request) tgapi.Text {
 	if r.Result == nil {
 		return head
 	}
@@ -882,9 +885,9 @@ func WriteFile(path string, b []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-func isFinal(st approval.Status) bool {
+func isFinal(st api.Status) bool {
 	switch st {
-	case approval.StatusDone, approval.StatusFailed, approval.StatusDenied, approval.StatusExpired:
+	case api.StatusDone, api.StatusFailed, api.StatusDenied, api.StatusExpired:
 		return true
 	}
 	return false
@@ -899,12 +902,12 @@ func hashText(t tgapi.Text) string {
 
 // fingerprint identifies what a request asks for. Pressing a button checks
 // that the request still has the fingerprint the message was made from.
-func fingerprint(r approval.Request) string {
+func fingerprint(r api.Request) string {
 	b, _ := json.Marshal(struct {
 		ID       int64
 		Action   string
-		Resource approval.Resource
-		Params   []approval.Param
+		Resource api.Resource
+		Params   []api.Param
 		Details  []string
 		Created  time.Time
 		Undo     bool

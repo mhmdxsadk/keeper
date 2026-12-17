@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapi/tgtest"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapi/tgtest"
 )
 
 // pairingSetup is an unpaired config and its state directory.
@@ -44,7 +44,7 @@ func codeSentTo(t *testing.T, tg *tgtest.Server, chat int64) string {
 				continue
 			}
 			for _, line := range strings.Split(m.Text, "\n") {
-				if strings.Contains(line, "latch-telegram pair") {
+				if strings.Contains(line, "keeper pair") {
 					f := strings.Fields(line)
 					got = f[len(f)-1]
 					return true
@@ -86,7 +86,7 @@ func TestPairingFlow(t *testing.T) {
 	if !coded || !hidden {
 		t.Errorf("want the command in monospace and the code hidden: %+v", f.Entities)
 	}
-	want := "Pairing\nTo pair this bot, run this command on the server:\n\nsudo latch-telegram pair --config " + cfgPath + " " + code + "\n\nThis code works for 10 minutes."
+	want := "Pairing\nTo pair this bot, run this command on the server:\n\nsudo keeper pair --config " + cfgPath + " " + code + "\n\nThis code works for 10 minutes."
 	if reply.Text != want {
 		t.Errorf("text:\n%q\nwant:\n%q", reply.Text, want)
 	}
@@ -198,10 +198,10 @@ func TestExpiredCodeIsRefused(t *testing.T) {
 }
 
 func TestPairCommand(t *testing.T) {
-	if got := pairCommand(defaultConfig, "ABCD-EFGH"); got != "sudo latch-telegram pair ABCD-EFGH" {
+	if got := pairCommand(defaultConfig, "ABCD-EFGH"); got != "sudo keeper pair ABCD-EFGH" {
 		t.Errorf("default: %q", got)
 	}
-	if got := pairCommand("/srv/x/t.yaml", "ABCD-EFGH"); got != "sudo latch-telegram pair --config /srv/x/t.yaml ABCD-EFGH" {
+	if got := pairCommand("/srv/x/t.yaml", "ABCD-EFGH"); got != "sudo keeper pair --config /srv/x/t.yaml ABCD-EFGH" {
 		t.Errorf("custom: %q", got)
 	}
 	if got := pairCommand("/srv/a b;rm/t.yaml", "ABCD-EFGH"); strings.Contains(got, "rm") {

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
 )
 
 // Token is the bot token the fake server accepts.

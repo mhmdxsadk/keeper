@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapi/tgtest"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapi/tgtest"
 )
 
 const threadDir = "/data/latch-sessions"

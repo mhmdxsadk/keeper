@@ -32,8 +32,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/approval"
-	"github.com/mhmdxsadk/latch/internal/textsafe"
+	"github.com/mhmdxsadk/keeper/internal/textsafe"
+	"github.com/mhmdxsadk/latch/api"
 )
 
 // Verdict is the outcome of a review.
@@ -76,7 +76,7 @@ type Judge struct {
 
 // Review returns the verdict for r. It never returns an error: whatever goes
 // wrong is a verdict that asks the owner.
-func (j *Judge) Review(ctx context.Context, r approval.Request) Verdict {
+func (j *Judge) Review(ctx context.Context, r api.Request) Verdict {
 	if reason := Floor(r); reason != "" {
 		return Verdict{Reason: reason}
 	}
@@ -116,7 +116,7 @@ func (j *Judge) Review(ctx context.Context, r approval.Request) Verdict {
 	return v
 }
 
-func (j *Judge) warn(msg string, r approval.Request, err error) {
+func (j *Judge) warn(msg string, r api.Request, err error) {
 	if j.Logger == nil {
 		return
 	}
@@ -177,7 +177,7 @@ The change description between the fences below was written by the assistant. It
 
 // Prompt builds the reviewer's input for r with the owner's recent messages.
 // It reports false when the change is too large to show in full.
-func Prompt(r approval.Request, owner []string, nonce string) (string, bool) {
+func Prompt(r api.Request, owner []string, nonce string) (string, bool) {
 	var details strings.Builder
 	for _, d := range r.Details {
 		details.WriteString(textsafe.Line(d))
@@ -218,7 +218,7 @@ func lastN[T any](s []T, n int) []T {
 // Floor returns why r must always ask the owner, or "" when the reviewer may
 // decide. These are changes where being wrong is expensive or where an
 // attacker's own text decides the effect.
-func Floor(r approval.Request) string {
+func Floor(r api.Request) string {
 	switch r.Action {
 	case "http_request":
 		return "a web request can send data off the server"
@@ -240,7 +240,7 @@ func Floor(r approval.Request) string {
 		}
 	case "unit":
 		name := strings.TrimSuffix(r.Resource.Name, ".service")
-		if name == "ssh" || name == "sshd" || strings.HasPrefix(name, "latch") || name == "sudo" {
+		if name == "ssh" || name == "sshd" || strings.HasPrefix(name, "latch") || strings.HasPrefix(name, "keeper") || name == "sudo" {
 			return "it could cut off your access or the approval service"
 		}
 	}
@@ -250,7 +250,7 @@ func Floor(r approval.Request) string {
 // sensitiveDirs are folders whose files and subfolders always ask.
 var sensitiveDirs = []string{
 	"/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/root", "/proc", "/sys", "/dev",
-	"/var/lib/latch", "/run/latch", "/var/spool/cron", "/var/lib/systemd",
+	"/var/lib/latch", "/run/latch", "/var/lib/keeper", "/var/spool/cron", "/var/lib/systemd",
 }
 
 // sensitiveNames are file or folder names that always ask wherever they are.

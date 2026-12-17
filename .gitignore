@@ -1,5 +1,4 @@
 # Binaries and build output
-/latch
 /dist/
 *.test
 *.out
@@ -7,9 +6,8 @@ coverage.*
 
 # Local config and secrets (only the example configs are tracked)
 /config/*.yaml
-!/config/example.yaml
-!/config/telegram.example.yaml
-/latch-telegram
+!/config/config.example.yaml
+/keeper
 *.sock
 .env
 .env.*

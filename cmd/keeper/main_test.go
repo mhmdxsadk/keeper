@@ -13,16 +13,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/approval"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapi/tgtest"
-	"github.com/mhmdxsadk/latch/internal/tgapprove"
-	"github.com/mhmdxsadk/latch/internal/tgchat"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapi/tgtest"
+	"github.com/mhmdxsadk/keeper/internal/tgapprove"
+	"github.com/mhmdxsadk/keeper/internal/tgchat"
+	"github.com/mhmdxsadk/latch/api"
 )
 
 func writeConfig(t *testing.T, body string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "telegram.yaml")
+	p := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func writeConfig(t *testing.T, body string) string {
 }
 
 func TestExampleConfigIsValid(t *testing.T) {
-	c, err := loadConfig("../../config/telegram.example.yaml")
+	c, err := loadConfig("../../config/config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,19 +135,19 @@ func TestReadToken(t *testing.T) {
 
 type noAdmin struct{}
 
-func (noAdmin) Pending(context.Context) ([]approval.Request, error) { return nil, nil }
-func (noAdmin) Recent(context.Context) ([]approval.Request, error)  { return nil, nil }
-func (noAdmin) Get(context.Context, int64) (approval.Request, error) {
-	return approval.Request{}, errors.New("no")
+func (noAdmin) Pending(context.Context) ([]api.Request, error) { return nil, nil }
+func (noAdmin) Recent(context.Context) ([]api.Request, error)  { return nil, nil }
+func (noAdmin) Get(context.Context, int64) (api.Request, error) {
+	return api.Request{}, errors.New("no")
 }
-func (noAdmin) Approve(context.Context, int64) (approval.Request, error) {
-	return approval.Request{}, errors.New("no")
+func (noAdmin) Approve(context.Context, int64) (api.Request, error) {
+	return api.Request{}, errors.New("no")
 }
-func (noAdmin) ApproveVia(context.Context, int64, string) (approval.Request, error) {
-	return approval.Request{}, errors.New("no")
+func (noAdmin) ApproveVia(context.Context, int64, string) (api.Request, error) {
+	return api.Request{}, errors.New("no")
 }
-func (noAdmin) Deny(context.Context, int64) (approval.Request, error) {
-	return approval.Request{}, errors.New("no")
+func (noAdmin) Deny(context.Context, int64) (api.Request, error) {
+	return api.Request{}, errors.New("no")
 }
 
 type echo struct{ got chan string }
@@ -419,8 +419,8 @@ func TestReviewConfig(t *testing.T) {
 
 func TestOutcomeOfAnAutomaticApproval(t *testing.T) {
 	uid := uint32(0)
-	r := approval.Request{ID: 4, Action: "docker_restart", Resource: approval.Resource{Type: "container", Name: "web"},
-		Status: approval.StatusDone, DecidedBy: &uid, DecidedVia: approval.ViaAuto}
+	r := api.Request{ID: 4, Action: "docker_restart", Resource: api.Resource{Type: "container", Name: "web"},
+		Status: api.StatusDone, DecidedBy: &uid, DecidedVia: api.ViaAuto}
 	if got := outcome(r); !strings.HasPrefix(got, "Automatic message: The owner's automatic review approved request 4 (docker_restart on container web). It finished: done.") {
 		t.Errorf("%q", got)
 	}
@@ -428,18 +428,18 @@ func TestOutcomeOfAnAutomaticApproval(t *testing.T) {
 
 func TestOutcome(t *testing.T) {
 	uid := uint32(0)
-	r := approval.Request{ID: 3, Action: "docker_stop", Resource: approval.Resource{Type: "container", Name: "web"},
-		Status: approval.StatusDone, DecidedBy: &uid, Result: &approval.Result{Summary: "stopped", Details: []string{"state exited"}}}
+	r := api.Request{ID: 3, Action: "docker_stop", Resource: api.Resource{Type: "container", Name: "web"},
+		Status: api.StatusDone, DecidedBy: &uid, Result: &api.Result{Summary: "stopped", Details: []string{"state exited"}}}
 	got := outcome(r)
 	want := "Automatic message: The owner approved request 3 (docker_stop on container web). It finished: done. Result: stopped\nstate exited\nCheck that it worked. If the owner asked for more than this one change, carry on with the next step of their request now; tell the owner only when all of it is done or you are blocked."
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
-	r.Status, r.Result = approval.StatusDenied, nil
+	r.Status, r.Result = api.StatusDenied, nil
 	if got := outcome(r); got != "Automatic message: the owner denied request 3 (docker_stop on container web). It did not run." {
 		t.Errorf("%q", got)
 	}
-	r.Status, r.DecidedBy, r.RunsOnTimeout = approval.StatusDone, nil, true
+	r.Status, r.DecidedBy, r.RunsOnTimeout = api.StatusDone, nil, true
 	if got := outcome(r); !strings.HasPrefix(got, "Automatic message: Nobody decided in time, so the server ran request 3") {
 		t.Errorf("%q", got)
 	}
@@ -449,7 +449,7 @@ func TestDoctor(t *testing.T) {
 	dir := t.TempDir()
 	cmd := filepath.Join(dir, "docker-agent")
 	os.WriteFile(cmd, []byte("#!/bin/sh\n"), 0o755)
-	cfg := &Config{OwnerID: 1, TokenFile: "/etc/latch/telegram-token", AdminSocket: "/run/latch/admin.sock", StateDir: filepath.Join(dir, "state"),
+	cfg := &Config{OwnerID: 1, TokenFile: "/etc/keeper/token", AdminSocket: "/run/latch/admin.sock", StateDir: filepath.Join(dir, "state"),
 		Agent: &AgentConfig{User: "keeper", Command: cmd, Config: filepath.Join(dir, "missing.yaml")}}
 	in := checks{
 		euid:    func() int { return 0 },

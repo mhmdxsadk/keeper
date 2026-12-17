@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/textsafe"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/textsafe"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
 )
 
 // ownerWatch is how often the bridge rereads the config while waiting for
@@ -30,7 +30,7 @@ var safePath = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 
 // pairCommand is the command the owner runs on the server for code.
 func pairCommand(configPath, code string) string {
-	cmd := "sudo latch-telegram pair"
+	cmd := "sudo keeper pair"
 	if configPath != defaultConfig && configPath != defaultPath(nil) && safePath.MatchString(configPath) {
 		cmd += " --config " + configPath
 	}

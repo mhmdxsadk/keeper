@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/review"
-	"github.com/mhmdxsadk/latch/internal/tgchat"
+	"github.com/mhmdxsadk/keeper/internal/review"
+	"github.com/mhmdxsadk/keeper/internal/tgchat"
 )
 
 // reviewMessages is how many of the owner's latest messages the reviewer sees.

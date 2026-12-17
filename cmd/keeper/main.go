@@ -1,9 +1,9 @@
-// Command latch-telegram connects the owner's Telegram chat to Latch: change
+// Command keeper connects the owner's Telegram chat to Latch: change
 // requests show up with Approve and Deny buttons, and (when an agent is
 // configured) messages go to the agent team, which answers in the same chat.
 //
 // It runs as root because the admin socket only accepts root, and starts each
-// agent turn as the agent's own account. The latch daemon never talks to
+// agent turn as the agent's own account. Latch never talks to
 // Telegram and never sees the bot token.
 package main
 
@@ -27,14 +27,13 @@ import (
 
 	"github.com/mhmdxsadk/latch/api"
 
-	"github.com/mhmdxsadk/latch/internal/approval"
-	"github.com/mhmdxsadk/latch/internal/chatgptauth"
-	"github.com/mhmdxsadk/latch/internal/review"
-	"github.com/mhmdxsadk/latch/internal/textsafe"
-	"github.com/mhmdxsadk/latch/internal/tgapi"
-	"github.com/mhmdxsadk/latch/internal/tgapprove"
-	"github.com/mhmdxsadk/latch/internal/tgchat"
-	"github.com/mhmdxsadk/latch/internal/unitconfig"
+	"github.com/mhmdxsadk/keeper/internal/chatgptauth"
+	"github.com/mhmdxsadk/keeper/internal/review"
+	"github.com/mhmdxsadk/keeper/internal/textsafe"
+	"github.com/mhmdxsadk/keeper/internal/tgapi"
+	"github.com/mhmdxsadk/keeper/internal/tgapprove"
+	"github.com/mhmdxsadk/keeper/internal/tgchat"
+	"github.com/mhmdxsadk/keeper/internal/unitconfig"
 )
 
 // Set by GoReleaser via -ldflags.
@@ -43,16 +42,16 @@ var (
 	commit  = "none"
 )
 
-const usage = `Usage: latch-telegram <command> [flags]
+const usage = `Usage: keeper <command> [flags]
 
 Commands:
-  serve      Start the Telegram bridge
+  serve      Start Keeper
   pair       Link your Telegram account with the code the bot sends
   validate   Validate the configuration without starting
   doctor     Check the token, the admin socket and the agent setup
   version    Print version information
 
-Run "latch-telegram <command> -h" for command flags.
+Run "keeper <command> -h" for command flags.
 `
 
 func main() {
@@ -78,20 +77,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(c) > 7 {
 			c = c[:7]
 		}
-		fmt.Fprintf(stdout, "latch-telegram %s\ncommit %s, %s/%s\n", version, c, runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(stdout, "keeper %s\ncommit %s, %s/%s\n", version, c, runtime.GOOS, runtime.GOARCH)
 		return 0
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return 0
 	default:
-		fmt.Fprintf(stderr, "latch-telegram: unknown command %q\n\n%s", args[0], usage)
+		fmt.Fprintf(stderr, "keeper: unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}
 }
 
 // configFlag adds --config. Without it the commands read the file the
-// latch-telegram service starts with (its unit's ExecStart), so a config that
-// lives elsewhere needs no flag; /etc/latch/telegram.yaml when there is no such
+// keeper service starts with (its unit's ExecStart), so a config that
+// lives elsewhere needs no flag; /etc/keeper/config.yaml when there is no such
 // unit.
 func configFlag(fs *flag.FlagSet, args []string) *string {
 	return fs.String("config", defaultPath(args), "path to the configuration file")
@@ -99,7 +98,7 @@ func configFlag(fs *flag.FlagSet, args []string) *string {
 
 // defaultPath is the config path used when --config is not given.
 func defaultPath(args []string) string {
-	return unitconfig.Default("latch-telegram.service", defaultConfig, args)
+	return unitconfig.Default("keeper.service", defaultConfig, args)
 }
 
 func load(name string, args []string, stderr io.Writer) (*Config, string, bool) {
@@ -119,7 +118,7 @@ func load(name string, args []string, stderr io.Writer) (*Config, string, bool) 
 
 func printProblems(w io.Writer, path string, err error) {
 	for _, line := range splitLines(err.Error()) {
-		fmt.Fprintf(w, "latch-telegram: %s: %s\n", path, line)
+		fmt.Fprintf(w, "keeper: %s: %s\n", path, line)
 	}
 }
 
@@ -128,9 +127,9 @@ func cmdValidate(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return 1
 	}
-	fmt.Fprintf(stdout, "latch-telegram: %s: configuration OK\n", path)
+	fmt.Fprintf(stdout, "keeper: %s: configuration OK\n", path)
 	if cfg.OwnerID == 0 {
-		fmt.Fprintln(stdout, "latch-telegram: not paired yet; start the service, message the bot, then run the command it sends")
+		fmt.Fprintln(stdout, "keeper: not paired yet; start the service, message the bot, then run the command it sends")
 	}
 	return 0
 }
@@ -146,7 +145,7 @@ func cmdServe(args []string, stderr io.Writer) int {
 		return 1
 	}
 	if os.Geteuid() != 0 {
-		return fail("latch-telegram must run as root", errors.New("the admin socket only accepts root"))
+		return fail("keeper must run as root", errors.New("the admin socket only accepts root"))
 	}
 	tok, err := readToken(cfg)
 	if err != nil {
@@ -195,9 +194,9 @@ func cmdServe(args []string, stderr io.Writer) int {
 	if err := bot.SetDescription(ctx, long, short); err != nil {
 		log.Warn("setting the bot description failed", "err", err)
 	}
-	log.Info("latch-telegram started", "version", version, "bot_id", me.ID, "chat", b.chat != nil)
+	log.Info("keeper started", "version", version, "bot_id", me.ID, "chat", b.chat != nil)
 	b.run(ctx)
-	log.Info("latch-telegram stopped")
+	log.Info("keeper stopped")
 	return 0
 }
 
@@ -323,7 +322,7 @@ func newBridge(cfg *Config, bot *tgapi.Client, log *slog.Logger) (*bridge, error
 		b.login = newLoginDesk(bot, cfg.OwnerID, log, write, verify)
 	}
 	client := api.NewClient(cfg.AdminSocket)
-	client.Via = approval.ViaTelegram
+	client.Via = api.ViaTelegram
 	opts := tgapprove.Options{
 		Admin:     client,
 		Bot:       bot,
@@ -341,7 +340,7 @@ func newBridge(cfg *Config, bot *tgapi.Client, log *slog.Logger) (*bridge, error
 	}
 	if a := cfg.Agent; a != nil {
 		opts.AgentName = a.Name
-		opts.OnFinished = func(r approval.Request, message int64) {
+		opts.OnFinished = func(r api.Request, message int64) {
 			b.chat.Notify(outcome(r), "", message)
 		}
 	}

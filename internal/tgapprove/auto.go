@@ -3,21 +3,21 @@ package tgapprove
 import (
 	"context"
 
-	"github.com/mhmdxsadk/latch/internal/approval"
+	"github.com/mhmdxsadk/latch/api"
 )
 
 // reviewable reports whether r goes to the review before the owner is asked:
 // a change the agent asked for that needs approval. A request the server
 // files itself (an undo that runs on timeout) and requests from other
 // accounts are never reviewed; the owner is asked as usual.
-func (a *Approver) reviewable(r approval.Request) bool {
+func (a *Approver) reviewable(r api.Request) bool {
 	return a.o.Judge != nil && a.o.AgentUID != nil && *a.o.AgentUID == r.RequestedBy.UID &&
 		r.NeedsApproval && !r.RunsOnTimeout
 }
 
 // startReview reviews r in the background: a review takes seconds and Poll
 // holds the lock. The caller holds a.mu.
-func (a *Approver) startReview(r approval.Request) {
+func (a *Approver) startReview(r api.Request) {
 	a.judging[r.ID] = &judged{}
 	a.wg.Add(1)
 	go func() {
@@ -30,7 +30,7 @@ func (a *Approver) startReview(r approval.Request) {
 // approves the request as the bridge (ViaAuto) and puts its outcome in the
 // chat; any other verdict, and any trouble on the way, leaves the request
 // pending with a reason, and the next poll asks the owner.
-func (a *Approver) review(ctx context.Context, r approval.Request) {
+func (a *Approver) review(ctx context.Context, r api.Request) {
 	v := a.o.Judge.Review(ctx, r)
 
 	a.mu.Lock()
@@ -54,11 +54,11 @@ func (a *Approver) review(ctx context.Context, r approval.Request) {
 	// The review took time. Approve only the request that was reviewed: it
 	// must still be waiting and exactly as it was.
 	cur, err := a.o.Admin.Get(ctx, r.ID)
-	if err != nil || cur.Status != approval.StatusPending || fingerprint(cur) != fingerprint(r) {
+	if err != nil || cur.Status != api.StatusPending || fingerprint(cur) != fingerprint(r) {
 		ask("")
 		return
 	}
-	got, err := a.o.Admin.ApproveVia(ctx, r.ID, approval.ViaAuto)
+	got, err := a.o.Admin.ApproveVia(ctx, r.ID, api.ViaAuto)
 	if err != nil {
 		a.o.Logger.Warn("approving automatically failed", "id", r.ID, "err", err)
 		ask("the automatic approval did not go through")

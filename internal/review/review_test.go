@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhmdxsadk/latch/internal/approval"
+	"github.com/mhmdxsadk/latch/api"
 )
 
-func req(action, typ, name string, details ...string) approval.Request {
-	return approval.Request{ID: 1, Action: action, Resource: approval.Resource{Type: typ, Name: name}, Details: details}
+func req(action, typ, name string, details ...string) api.Request {
+	return api.Request{ID: 1, Action: action, Resource: api.Resource{Type: typ, Name: name}, Details: details}
 }
 
 func TestParse(t *testing.T) {
@@ -44,7 +44,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestFloor(t *testing.T) {
-	asks := []approval.Request{
+	asks := []api.Request{
 		req("http_request", "http", "example.com"),
 		req("file_delete", "file", "/srv/app/x.txt"),
 		req("docker_remove", "container", "jellyfin"),
@@ -54,17 +54,19 @@ func TestFloor(t *testing.T) {
 		req("file_edit", "file", "/etc/../etc/passwd"),
 		req("file_edit", "file", "/srv/sudoers"),
 		req("systemd_restart", "unit", "ssh.service"),
-		req("systemd_stop", "unit", "latch-telegram.service"),
+		req("systemd_stop", "unit", "keeper.service"),
+		req("systemd_stop", "unit", "latch.service"),
+		req("file_edit", "file", "/var/lib/keeper/threads.json"),
 	}
 	move := req("file_move", "file", "/srv/a")
-	move.Params = []approval.Param{{Name: "to", Value: "/etc/cron.d/a"}}
+	move.Params = []api.Param{{Name: "to", Value: "/etc/cron.d/a"}}
 	asks = append(asks, move)
 	for _, r := range asks {
 		if Floor(r) == "" {
 			t.Errorf("%s %s %s should always ask", r.Action, r.Resource.Type, r.Resource.Name)
 		}
 	}
-	free := []approval.Request{
+	free := []api.Request{
 		req("docker_restart", "container", "jellyfin"),
 		req("file_edit", "file", "/srv/stack/compose.yaml"),
 		req("file_edit", "file", "/srv/etcetera/x"),
